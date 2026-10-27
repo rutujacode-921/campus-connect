@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helper Functions ──────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function getUserRole() {
+      return getUserData().role;
+    }
+
+    function getUserDept() {
+      return getUserData().department;
+    }
+
+    function isPrincipal() {
+      return isSignedIn() && getUserRole() == 'principal';
+    }
+
+    function isHOD() {
+      return isSignedIn() && getUserRole() == 'hod';
+    }
+
+    function isFaculty() {
+      return isSignedIn() && getUserRole() == 'faculty';
+    }
+
+    function isStaff() {
+      return isFaculty() || isHOD() || isPrincipal();
+    }
+
+    function isLeadership() {
+      return isHOD() || isPrincipal();
+    }
+
+    // ── Users Collection ──────────────────────────────────
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      // On signup, role MUST be student
+      allow create: if isSignedIn() 
+        && request.auth.uid == userId
+        && request.resource.data.role == 'student';
+      // Only Principal can change user roles; user can update their own non-role fields
+      allow update: if isPrincipal()
+        || (request.auth.uid == userId && request.resource.data.role == resource.data.role);
+      allow delete: if isPrincipal();
+    }
+
+    // ── Announcements ─────────────────────────────────────
+    match /announcements/{annId} {
+      allow read: if isSignedIn();
+      // Students CANNOT post announcements
+      allow create: if isStaff()
+        && (
+          (isPrincipal()) ||
+          (request.resource.data.target == getUserDept())
+        );
+      allow update, delete: if isStaff() && (
+        request.auth.uid == resource.data.postedBy || isLeadership()
+      );
+    }
+
+    // ── Events ───────────────────────────────────────────
+    match /events/{eventId} {
+      allow read: if isSignedIn();
+      allow create: if isStaff();
+      // Faculty can edit event details; only HOD & Principal can alter event status (start/stop)
+      allow update: if isStaff() && (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          ? isLeadership()
+          : true
+      );
+      allow delete: if isLeadership();
+    }
+
+    // ── Tickets ───────────────────────────────────────────
+    match /tickets/{ticketId} {
+      // Students read own tickets; staff can read for gate scanning
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.userId || isStaff()
+      );
+      allow create: if isSignedIn();
+      // Staff can update ticket status to 'used' during gate check-in
+      allow update: if isStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'checkedInAt', 'checkedInBy', 'checkedInByName']);
+      allow delete: if isLeadership();
+    }
+
+    // ── Payments ──────────────────────────────────────────
+    match /payments/{paymentId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == resource.data.userId || isLeadership()
+      );
+      allow create: if isSignedIn();
+      allow update, delete: if isLeadership();
+    }
+
+    // ── Discussion Threads & Subcollection Replies ─────────
+    match /threads/{threadId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      // Users can delete own posts; staff can moderate and delete any post
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn() && (
+        request.auth.uid == resource.data.authorId || isStaff()
+      );
+
+      match /replies/{replyId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow update: if isSignedIn() && request.auth.uid == resource.data.authorId;
+        allow delete: if isSignedIn() && (
+          request.auth.uid == resource.data.authorId || isStaff()
+        );
+      }
+    }
+
+    // ── Moderation Reports ─────────────────────────────────
+    match /reports/{reportId} {
+      // Any authenticated user can submit a report
+      allow create: if isSignedIn();
+      // Only staff can view and dismiss reports
+      allow read, update, delete: if isStaff();
+    }
+
+    // ── Placement & Training Hub ───────────────────────────
+    match /placementPosts/{postId} {
+      allow read: if isSignedIn();
+      // Students CANNOT post placement updates; only staff can post
+      allow create: if isStaff();
+      // Students can update the interestedUsers array and interestedCount
+      allow update: if isStaff()
+        || (isSignedIn() && request.resource.data.diff(resource.data).affectedKeys().hasAny(['interestedUsers', 'interestedCount']));
+      allow delete: if isStaff() && (
+        request.auth.uid == resource.data.postedBy || isLeadership()
+      );
+    }
+
+    // ── Notifications ──────────────────────────────────────
+    match /notifications/{notifId} {
+      allow read: if isSignedIn();
+      allow create: if isStaff();
+      allow update: if isSignedIn();
+      allow delete: if isLeadership();
+    }
+  }
+}
+

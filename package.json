@@ -1,0 +1,12 @@
+{
+  "name": "campus-connect",
+  "version": "1.0.0",
+  "description": "Campus Connect - Official Mobile-First College Hub",
+  "scripts": {
+    "dev": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix client run preview",
+    "server": "npm --prefix server start",
+    "seed": "node server/seed.js"
+  }
+}
