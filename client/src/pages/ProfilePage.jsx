@@ -5,7 +5,8 @@
 // ─────────────────────────────────────────────────────────
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, User, Shield, Building2, Mail, Users, Phone, UserPlus, Network, School } from 'lucide-react';
+import { LogOut, User, Shield, Building2, Mail, Users, Phone, UserPlus, Network, School, BellRing } from 'lucide-react';
+import { requestPushPermission } from '../lib/messaging';
 import {
   appCollection as collection,
   appGetDocs as getDocs,
@@ -158,6 +159,32 @@ export default function ProfilePage() {
             <span className="font-medium text-gray-700">Manage User Roles</span>
           </button>
         )}
+
+        <button
+          onClick={async () => {
+            try {
+              const res = await requestPushPermission(userData?.id);
+              toast.success(
+                res.mode === 'fcm'
+                  ? 'Push notifications enabled via Firebase Cloud Messaging!'
+                  : 'Browser push alerts enabled!'
+              );
+            } catch (err) {
+              toast.error(err.message || 'Could not enable push notifications');
+            }
+          }}
+          className="w-full card flex items-center justify-between hover:bg-gray-50 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <BellRing size={20} className="text-indigo-600" />
+            <span className="font-medium text-gray-700">Enable Push Notifications</span>
+          </div>
+          {userData?.pushEnabled && (
+            <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+              Active
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Logout button */}

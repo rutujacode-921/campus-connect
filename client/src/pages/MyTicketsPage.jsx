@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────
 // My Tickets Page
 // Shows the student's purchased/registered tickets with QR codes,
-// event details, status badge (Valid vs Used), and ticket ID.
+// event details, status badge (Valid vs Used), and PNG pass download.
 // ─────────────────────────────────────────────────────────
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,19 +10,18 @@ import {
   appQuery as query,
   appWhere as where,
   appOrderBy as orderBy,
-  appGetDocs as getDocs,
   appOnSnapshot as onSnapshot,
 } from '../lib/dataService';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { formatDateTime, formatCurrency } from '../utils/helpers';
 import {
-  Ticket, MapPin, Clock, CalendarDays, CheckCircle2,
-  AlertTriangle, ArrowRight, Download, Share2
+  Ticket, MapPin, Clock, CalendarDays, Download,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import EmptyState from '../components/common/EmptyState';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import toast from 'react-hot-toast';
 
 export default function MyTicketsPage() {
   const { userData } = useAuth();
@@ -49,6 +48,91 @@ export default function MyTicketsPage() {
 
     return () => unsubscribe();
   }, [userData]);
+
+  // Render a branded PNG pass card onto an offscreen canvas and download it
+  function downloadTicketPass(ticket) {
+    const svgEl = document.getElementById(`qr-svg-${ticket.ticketId}`);
+    if (!svgEl) {
+      toast.error('QR code not ready yet');
+      return;
+    }
+
+    const svgData = new XMLSerializer().serializeToString(svgEl);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 820;
+      const ctx = canvas.getContext('2d');
+
+      // White card background
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Top indigo header bar
+      ctx.fillStyle = '#4F46E5';
+      ctx.fillRect(0, 0, canvas.width, 110);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 26px Inter, system-ui, sans-serif';
+      ctx.fillText('CAMPUS CONNECT — EVENT PASS', 32, 52);
+      ctx.font = '16px monospace';
+      ctx.fillStyle = '#E0E7FF';
+      ctx.fillText(`PASS ID: ${ticket.ticketId}`, 32, 84);
+
+      // Event Title & Meta
+      ctx.fillStyle = '#0F172A';
+      ctx.font = 'bold 28px Inter, system-ui, sans-serif';
+      ctx.fillText((ticket.eventTitle || 'Campus Event').slice(0, 34), 32, 165);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '18px Inter, system-ui, sans-serif';
+      ctx.fillText(`Venue: ${ticket.eventVenue || 'Campus'}`, 32, 205);
+      ctx.fillText(`Date: ${formatDateTime(ticket.eventDate)}`, 32, 235);
+      ctx.fillText(`Holder: ${ticket.userName || ''} (${ticket.userDepartment || ''})`, 32, 265);
+
+      // Divider
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(32, 295);
+      ctx.lineTo(canvas.width - 32, 295);
+      ctx.stroke();
+
+      // Draw QR Code centered
+      const qrSize = 360;
+      const qrX = (canvas.width - qrSize) / 2;
+      ctx.drawImage(img, qrX, 330, qrSize, qrSize);
+
+      // Footer note
+      ctx.fillStyle = '#64748B';
+      ctx.font = '15px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Present this QR pass at the venue entrance for gate check-in.', canvas.width / 2, 745);
+      ctx.font = 'bold 15px Inter, system-ui, sans-serif';
+      ctx.fillStyle = ticket.status === 'valid' ? '#059669' : '#64748B';
+      ctx.fillText(ticket.status === 'valid' ? 'STATUS: VALID PASS' : 'STATUS: ALREADY USED', canvas.width / 2, 778);
+
+      URL.revokeObjectURL(url);
+
+      const pngUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = pngUrl;
+      link.download = `${ticket.ticketId}-pass.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success('Pass downloaded as PNG!');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      toast.error('Failed to export pass image');
+    };
+    img.src = url;
+  }
 
   const filteredTickets = tickets.filter(t => {
     if (activeTab === 'valid') return t.status === 'valid';
@@ -147,6 +231,7 @@ export default function MyTicketsPage() {
                   {/* QR Code Container */}
                   <div className="flex flex-col items-center justify-center p-3 bg-white rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
                     <QRCodeSVG
+                      id={`qr-svg-${ticket.ticketId}`}
                       value={qrPayload}
                       size={150}
                       level="H"
@@ -184,11 +269,20 @@ export default function MyTicketsPage() {
                       <div>
                         Pass Holder: <strong className="text-slate-700">{ticket.userName}</strong> ({ticket.userDepartment})
                       </div>
-                      {ticket.isMockPayment && (
-                        <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
-                          Demo Mock Payment
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {ticket.isMockPayment && (
+                          <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-medium">
+                            Demo Mock Payment
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => downloadTicketPass(ticket)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold transition"
+                        >
+                          <Download size={12} /> Download Pass
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -207,4 +301,3 @@ export default function MyTicketsPage() {
     </div>
   );
 }
-
