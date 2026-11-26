@@ -8,6 +8,7 @@ import { useState, useEffect } from 'react';
 import {
   appCollection as collection,
   appQuery as query,
+  appWhere as where,
   appOrderBy as orderBy,
   appOnSnapshot as onSnapshot,
   appAddDoc as addDoc,
@@ -67,7 +68,8 @@ export default function DiscussionPage() {
 
   // ── Real-time listener for threads ────────────────────
   useEffect(() => {
-    const q = query(collection(db, 'threads'), orderBy('createdAt', 'desc'));
+    if (!userData?.networkId) return;
+    const q = query(collection(db, 'threads'), where('networkId', '==', userData.networkId), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
       setThreads(list);
@@ -78,7 +80,7 @@ export default function DiscussionPage() {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [userData?.networkId]);
 
   // ── Real-time listener for active thread's replies ────
   useEffect(() => {
@@ -122,6 +124,7 @@ export default function DiscussionPage() {
         authorRole: userData.role,
         authorDepartment: userData.department,
         replyCount: 0,
+        networkId: userData.networkId,
         createdAt: serverTimestamp(),
       });
 
@@ -219,6 +222,7 @@ export default function DiscussionPage() {
         reportedBy: userData.id,
         reportedByName: userData.name,
         status: 'pending',
+        networkId: userData.networkId,
         createdAt: serverTimestamp(),
       });
 
@@ -238,7 +242,7 @@ export default function DiscussionPage() {
     setShowModQueue(true);
     setLoadingReports(true);
     try {
-      const q = query(collection(db, 'reports'), orderBy('createdAt', 'desc'));
+      const q = query(collection(db, 'reports'), where('networkId', '==', userData.networkId), orderBy('createdAt', 'desc'));
       const snap = await getDocs(q);
       setReports(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (err) {

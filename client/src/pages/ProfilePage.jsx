@@ -5,17 +5,19 @@
 // ─────────────────────────────────────────────────────────
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, User, Shield, Building2, Mail, Users } from 'lucide-react';
+import { LogOut, User, Shield, Building2, Mail, Users, Phone, UserPlus, Network, School } from 'lucide-react';
 import {
   appCollection as collection,
   appGetDocs as getDocs,
+  appQuery as query,
+  appWhere as where,
   appDoc as doc,
   appUpdateDoc as updateDoc,
 } from '../lib/dataService';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ROLE_LABELS, ROLES, DEPARTMENTS } from '../utils/constants';
-import { canAssignRoles } from '../utils/permissions';
+import { canAssignRoles, canAddMembers } from '../utils/permissions';
 import RoleBadge from '../components/common/RoleBadge';
 import Modal from '../components/common/Modal';
 import toast from 'react-hot-toast';
@@ -38,12 +40,17 @@ export default function ProfilePage() {
     }
   }
 
-  // Load all users (for principal's role manager)
+  // Load the members of this principal's network (for the role manager).
+  // Only people inside your own network are listed.
   async function loadUsers() {
     setLoadingUsers(true);
     try {
-      const snapshot = await getDocs(collection(db, 'users'));
-      const userList = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const snapshot = await getDocs(
+        query(collection(db, 'users'), where('networkId', '==', userData.networkId))
+      );
+      const userList = snapshot.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((u) => u.id !== userData.id);
       setUsers(userList);
     } catch (error) {
       toast.error('Failed to load users');
@@ -88,6 +95,24 @@ export default function ProfilePage() {
             <Mail size={18} className="text-gray-400" />
             <span className="text-gray-600">{userData?.email}</span>
           </div>
+          {userData?.phone && (
+            <div className="flex items-center gap-3 text-sm">
+              <Phone size={18} className="text-gray-400" />
+              <span className="text-gray-600">{userData.phone}</span>
+            </div>
+          )}
+          {userData?.college && (
+            <div className="flex items-center gap-3 text-sm">
+              <School size={18} className="text-gray-400" />
+              <span className="text-gray-600">{userData.college}</span>
+            </div>
+          )}
+          <div className="flex items-center gap-3 text-sm">
+            <Network size={18} className="text-gray-400" />
+            <span className="text-gray-600">
+              {userData?.networkId === userData?.id ? 'Owner of your own network' : 'Member of an invited network'}
+            </span>
+          </div>
           <div className="flex items-center gap-3 text-sm">
             <Building2 size={18} className="text-gray-400" />
             <span className="text-gray-600">{userData?.department}</span>
@@ -108,6 +133,16 @@ export default function ProfilePage() {
           >
             <span className="text-xl">🎫</span>
             <span className="font-medium text-gray-700">My Tickets</span>
+          </button>
+        )}
+
+        {canAddMembers(userData?.role) && (
+          <button
+            onClick={() => navigate('/members')}
+            className="w-full card flex items-center gap-3 hover:bg-gray-50 transition-colors"
+          >
+            <UserPlus size={20} className="text-indigo-600" />
+            <span className="font-medium text-gray-700">Add Members</span>
           </button>
         )}
 
@@ -160,7 +195,7 @@ export default function ProfilePage() {
                   onChange={(e) => updateUserRole(user.id, e.target.value)}
                   className="text-sm border border-gray-300 rounded-lg px-2 py-1"
                 >
-                  {Object.entries(ROLE_LABELS).map(([value, label]) => (
+                  {Object.entries(ROLE_LABELS).filter(([value]) => value !== ROLES.PRINCIPAL).map(([value, label]) => (
                     <option key={value} value={value}>{label}</option>
                   ))}
                 </select>

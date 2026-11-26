@@ -106,6 +106,105 @@ app.post('/api/verify-payment', (req, res) => {
   }
 });
 
+// ── "Add Members" invitation SMS ─────────────────────────
+// POST /api/send-invite  { inviteId }
+//
+// The client sends ONLY the invite ID, never a phone number or text, so
+// this endpoint can't be abused as an open SMS relay. The server reads the
+// invite from Firestore (invites are readable by ID; the ID is a random
+// token), builds the message itself, and texts the invited phone number.
+// Sends are rate limited per invite and per inviter.
+const ROLE_LABELS = { student: 'Student', faculty: 'Faculty / Staff', hod: 'HOD', principal: 'Principal' };
+const SMS_PER_INVITE_COOLDOWN_MS = 2 * 60 * 1000;      // 1 send per invite every 2 min
+const SMS_PER_INVITER_DAILY_LIMIT = 50;                 // per inviter per 24h
+const lastSendByInvite = new Map();
+const sendsByInviter = new Map();                       // inviterId -> [timestamps]
+
+const twilioConfigured = !!(
+  process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER
+);
+console.log(twilioConfigured
+  ? '✅ Twilio SMS configured for invitations'
+  : '⚠️  Twilio keys not found – invitation SMS disabled (inviters can share the link manually)');
+
+// Unwrap Firestore REST "fields" into a plain object (strings only needed here)
+function fromFirestoreFields(fields = {}) {
+  const out = {};
+  for (const [key, val] of Object.entries(fields)) {
+    out[key] = val.stringValue ?? val.integerValue ?? val.booleanValue ?? null;
+  }
+  return out;
+}
+
+async function fetchInvite(inviteId) {
+  const projectId = process.env.FIREBASE_PROJECT_ID;
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/invites/${encodeURIComponent(inviteId)}`;
+  const res = await fetch(url);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Firestore responded ${res.status}`);
+  const docJson = await res.json();
+  return fromFirestoreFields(docJson.fields);
+}
+
+app.post('/api/send-invite', async (req, res) => {
+  try {
+    const { inviteId } = req.body || {};
+    if (typeof inviteId !== 'string' || !/^[a-f0-9]{16,64}$/.test(inviteId)) {
+      return res.status(400).json({ sent: false, error: 'Invalid invite ID' });
+    }
+    if (!twilioConfigured) {
+      return res.status(503).json({ sent: false, error: 'SMS is not configured on the server.' });
+    }
+    if (!process.env.FIREBASE_PROJECT_ID) {
+      return res.status(503).json({ sent: false, error: 'FIREBASE_PROJECT_ID is not set on the server.' });
+    }
+
+    const now = Date.now();
+    if (now - (lastSendByInvite.get(inviteId) || 0) < SMS_PER_INVITE_COOLDOWN_MS) {
+      return res.status(429).json({ sent: false, error: 'Please wait a couple of minutes before resending.' });
+    }
+
+    const invite = await fetchInvite(inviteId);
+    if (!invite) return res.status(404).json({ sent: false, error: 'Invitation not found' });
+    if (invite.status !== 'pending') {
+      return res.status(409).json({ sent: false, error: 'Invitation is no longer pending' });
+    }
+
+    const recent = (sendsByInviter.get(invite.invitedBy) || []).filter((t) => now - t < 24 * 3600 * 1000);
+    if (recent.length >= SMS_PER_INVITER_DAILY_LIMIT) {
+      return res.status(429).json({ sent: false, error: 'Daily SMS limit reached. Share the link manually.' });
+    }
+
+    const clientUrl = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+    const link = `${clientUrl}/join/${inviteId}`;
+    const body = `${invite.inviterName} added you to their Campus Connect community as ${ROLE_LABELS[invite.role] || invite.role}. Click here to join: ${link}`;
+
+    const sid = process.env.TWILIO_ACCOUNT_SID;
+    const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
+    const twilioRes = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ To: invite.phone, From: process.env.TWILIO_FROM_NUMBER, Body: body }),
+    });
+
+    if (!twilioRes.ok) {
+      const errJson = await twilioRes.json().catch(() => ({}));
+      console.error('Twilio error:', errJson);
+      return res.status(502).json({ sent: false, error: errJson.message || 'SMS provider rejected the message' });
+    }
+
+    lastSendByInvite.set(inviteId, now);
+    sendsByInviter.set(invite.invitedBy, [...recent, now]);
+    res.json({ sent: true });
+  } catch (err) {
+    console.error('Send invite error:', err);
+    res.status(500).json({ sent: false, error: 'Failed to send invitation SMS' });
+  }
+});
+
 // ── Start server ─────────────────────────────────────────
 app.listen(PORT, () => {
   console.log(`🚀 Campus Connect server running on port ${PORT}`);

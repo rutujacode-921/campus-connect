@@ -118,16 +118,22 @@ export default function GateCheckInPage() {
     try {
       const cleanId = ticketId.trim();
       let ticketRef = doc(db, 'tickets', cleanId);
-      let ticketSnap = await getDoc(ticketRef);
+      // Firestore rules reject reads of other networks' tickets – treat as not found
+      let ticketSnap = await getDoc(ticketRef).catch(() => ({ exists: () => false }));
 
       // If not found by direct doc ID, query by ticketId field
       if (!ticketSnap.exists()) {
-        const q = query(collection(db, 'tickets'), where('ticketId', '==', cleanId));
+        const q = query(collection(db, 'tickets'), where('networkId', '==', userData.networkId), where('ticketId', '==', cleanId));
         const querySnap = await getDocs(q);
         if (!querySnap.empty) {
           ticketSnap = querySnap.docs[0];
           ticketRef = doc(db, 'tickets', ticketSnap.id);
         }
+      }
+
+      // A pass from another network is treated as non-existent
+      if (ticketSnap.exists() && ticketSnap.data().networkId !== userData.networkId) {
+        ticketSnap = { exists: () => false };
       }
 
       if (!ticketSnap.exists()) {

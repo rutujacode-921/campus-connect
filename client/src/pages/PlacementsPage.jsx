@@ -61,7 +61,8 @@ export default function PlacementsPage() {
 
   // ── Real-time listener for placement posts ────────────
   useEffect(() => {
-    const q = query(collection(db, 'placementPosts'), orderBy('createdAt', 'desc'));
+    if (!userData?.networkId) return;
+    const q = query(collection(db, 'placementPosts'), where('networkId', '==', userData.networkId), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setPosts(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
       setLoading(false);
@@ -71,7 +72,7 @@ export default function PlacementsPage() {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [userData?.networkId]);
 
   // Filter posts by active tab
   const filteredPosts = posts.filter(p => p.type === activeTab);
@@ -126,6 +127,7 @@ export default function PlacementsPage() {
         postedByName: userData.name,
         postedByRole: userData.role,
         department: userData.department,
+        networkId: userData.networkId,
         createdAt: serverTimestamp(),
         interestedUsers: [],
         interestedCount: 0,

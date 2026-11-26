@@ -42,23 +42,25 @@ export default function EventDetailPage() {
 
   // Fetch event details
   useEffect(() => {
+    if (!userData?.networkId) return;
     async function fetchEvent() {
       try {
         const eventDoc = await getDoc(doc(db, 'events', id));
-        if (eventDoc.exists()) {
+        // Events from other networks are treated as non-existent
+        if (eventDoc.exists() && eventDoc.data().networkId === userData.networkId) {
           setEvent({ id: eventDoc.id, ...eventDoc.data() });
         } else {
           toast.error('Event not found');
         }
       } catch (error) {
         console.error('Failed to load event:', error);
-        toast.error('Failed to load event details');
+        toast.error(error.code === 'permission-denied' ? 'Event not found' : 'Failed to load event details');
       } finally {
         setLoading(false);
       }
     }
     fetchEvent();
-  }, [id]);
+  }, [id, userData?.networkId]);
 
   // Check how many tickets this student already purchased
   useEffect(() => {
@@ -126,6 +128,7 @@ export default function EventDetailPage() {
             userName: userData.name,
             userEmail: userData.email,
             userDepartment: userData.department,
+            networkId: userData.networkId,
             price: Number(currentEvent.price || 0),
             orderId: orderId || (isFree ? 'FREE_PASS' : 'MOCK_ORDER'),
             paymentId: paymentId || (isFree ? 'FREE_PASS' : 'MOCK_PAYMENT'),
@@ -148,6 +151,7 @@ export default function EventDetailPage() {
             userEmail: userData.email,
             amount: Number(currentEvent.price) * qty,
             quantity: qty,
+            networkId: userData.networkId,
             status: 'success',
             isMock,
             createdAt: serverTimestamp(),

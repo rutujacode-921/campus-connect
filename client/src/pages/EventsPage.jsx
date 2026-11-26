@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import {
   appCollection as collection,
   appQuery as query,
+  appWhere as where,
   appOrderBy as orderBy,
   appOnSnapshot as onSnapshot,
   appAddDoc as addDoc,
@@ -48,13 +49,14 @@ export default function EventsPage() {
 
   // ── Real-time events listener ─────────────────────────
   useEffect(() => {
-    const q = query(collection(db, 'events'), orderBy('date', 'asc'));
+    if (!userData?.networkId) return;
+    const q = query(collection(db, 'events'), where('networkId', '==', userData.networkId), orderBy('date', 'asc'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setEvents(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoading(false);
     });
     return () => unsubscribe();
-  }, []);
+  }, [userData?.networkId]);
 
   // ── Create / Edit event ───────────────────────────────
   async function handleSubmit(e) {
@@ -87,6 +89,7 @@ export default function EventsPage() {
       } else {
         // Create new event
         eventData.createdAt = serverTimestamp();
+        eventData.networkId = userData.networkId;
         eventData.ticketsSold = 0;
         await addDoc(collection(db, 'events'), eventData);
         toast.success('Event created!');

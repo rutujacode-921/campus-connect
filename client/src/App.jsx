@@ -26,6 +26,8 @@ import NotificationsPage from './pages/NotificationsPage';
 import ProfilePage from './pages/ProfilePage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
+import JoinPage from './pages/JoinPage';
+import MembersPage from './pages/MembersPage';
 
 export default function App() {
   return (
@@ -62,6 +64,8 @@ export default function App() {
           {/* Public Auth Routes */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          {/* Invitation link from SMS – works signed in or out */}
+          <Route path="/join/:inviteId" element={<JoinPage />} />
 
           {/* Authenticated Application Shell */}
           <Route
@@ -82,6 +86,16 @@ export default function App() {
             {/* Profile & Notifications */}
             <Route path="profile" element={<ProfilePage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+
+            {/* Add Members: principal, HOD and faculty (students cannot add anyone) */}
+            <Route
+              path="members"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.FACULTY, ROLES.HOD, ROLES.PRINCIPAL]}>
+                  <MembersPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Student Specific */}
             <Route path="my-tickets" element={<MyTicketsPage />} />

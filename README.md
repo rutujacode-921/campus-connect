@@ -43,6 +43,22 @@
    - Fixed 5-tab bottom navigation with safe-area insets.
    - Offline-capable Service Worker caching.
 
+8. **🔐 Private Networks & Add Members:**
+   - Everyone uses the same sign-up (name, phone, email, password, role). Registering on your own creates a **new, empty private network**: you only see content from people in your network.
+   - **Add Members** (header ➕ icon) invites someone by phone number with a role. Who can add whom:
+
+     | You are   | You can add                     |
+     |-----------|---------------------------------|
+     | Principal | HOD, Faculty / Staff, Student   |
+     | HOD       | Faculty / Staff, Student (own department) |
+     | Faculty   | Student (own department)        |
+     | Student   | — nobody                        |
+
+   - The invitee gets an SMS: *"Nia added you to their Campus Connect community as HOD. Click here to join: …/join/&lt;token&gt;"*. The link only works for that phone number. New users sign up from it; existing users sign in and accept (it also appears in their Notifications). They join the inviter's network with the assigned role.
+   - Enforced server-side by `firestore.rules`: every document carries a `networkId` and cannot be read or written from another network.
+   - **SMS delivery** uses Twilio via the backend (`server/.env`: `FIREBASE_PROJECT_ID`, `TWILIO_*`). Without it, the inviter gets "Open SMS app" / "Copy message" buttons to send the link themselves.
+   - **Deploy rules + indexes** after pulling this change: `firebase deploy --only firestore` (uses `firebase.json`, `firestore.rules`, `firestore.indexes.json`).
+
 ---
 
 ## 🚀 Quick Start Guide

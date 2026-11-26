@@ -48,6 +48,7 @@ export default function HomePage() {
         // 1. Fetch latest important announcement
         const annQ = query(
           collection(db, 'announcements'),
+          where('networkId', '==', userData.networkId),
           where('important', '==', true),
           orderBy('createdAt', 'desc'),
           limit(1)
@@ -60,6 +61,7 @@ export default function HomePage() {
         // 2. Fetch next 3 upcoming/ongoing events
         const evtQ = query(
           collection(db, 'events'),
+          where('networkId', '==', userData.networkId),
           where('status', 'in', ['upcoming', 'ongoing']),
           orderBy('date', 'asc'),
           limit(3)
@@ -72,6 +74,7 @@ export default function HomePage() {
         // 3. Fetch latest placement drive
         const placeQ = query(
           collection(db, 'placementPosts'),
+          where('networkId', '==', userData.networkId),
           where('type', '==', 'drive'),
           orderBy('createdAt', 'desc'),
           limit(1)
@@ -108,7 +111,7 @@ export default function HomePage() {
   async function handleSeed() {
     setSeeding(true);
     try {
-      await seedDemoData();
+      await seedDemoData(userData.networkId);
       toast.success('Demo data refreshed successfully!');
       setTimeout(() => window.location.reload(), 1000);
     } catch (err) {
@@ -134,7 +137,9 @@ export default function HomePage() {
               Campus Connect Portal
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span className="text-xs text-indigo-200">{userData?.department}</span>
+            <span className="text-xs text-indigo-200">
+              {userData?.college ? `${userData.college} • ` : ''}{userData?.department}
+            </span>
           </div>
           <h1 className="text-xl md:text-2xl font-bold mb-1">
             Welcome back, {userData?.name || 'Scholar'}!

@@ -3,6 +3,7 @@
 // Populates Firestore with demo users, sample announcements,
 // events (Dandiya Night, DJ Night, Yukti), discussion threads with replies,
 // and placement & training posts.
+// Everything is created inside the given network (the seeding user's network).
 // ─────────────────────────────────────────────────────────
 import {
   appCollection as collection,
@@ -57,7 +58,8 @@ export const DEMO_ACCOUNTS = [
   },
 ];
 
-export async function seedDemoData() {
+export async function seedDemoData(networkId) {
+  if (!networkId) throw new Error('A networkId is required to seed demo data');
   console.log('Seeding demo data into Firestore...');
 
   // 1. Seed Demo User Profiles into 'users' collection
@@ -68,6 +70,7 @@ export async function seedDemoData() {
       email: user.email,
       role: user.role,
       department: user.department,
+      networkId,
       createdAt: serverTimestamp(),
     }, { merge: true });
   }
@@ -119,6 +122,7 @@ export async function seedDemoData() {
   for (const ann of sampleAnnouncements) {
     await addDoc(collection(db, 'announcements'), {
       ...ann,
+      networkId,
       createdAt: serverTimestamp(),
     });
   }
@@ -166,6 +170,7 @@ export async function seedDemoData() {
   for (const evt of sampleEvents) {
     await addDoc(collection(db, 'events'), {
       ...evt,
+      networkId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -222,6 +227,7 @@ export async function seedDemoData() {
     const { replies, ...threadData } = thr;
     const threadDoc = await addDoc(collection(db, 'threads'), {
       ...threadData,
+      networkId,
       createdAt: serverTimestamp(),
     });
 
@@ -305,6 +311,7 @@ export async function seedDemoData() {
   for (const place of samplePlacements) {
     await addDoc(collection(db, 'placementPosts'), {
       ...place,
+      networkId,
       createdAt: serverTimestamp(),
     });
   }
@@ -330,6 +337,7 @@ export async function seedDemoData() {
   for (const notif of sampleNotifications) {
     await addDoc(collection(db, 'notifications'), {
       ...notif,
+      networkId,
       createdAt: serverTimestamp(),
     });
   }

@@ -2,6 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ══════════════════════════════════════════════════════
+    // PRIVATE NETWORKS
+    // Every user has a networkId. Content documents carry the networkId of
+    // the network they were posted in and are only readable/writable by
+    // members of that same network.
+    //   • Self-registration  → networkId == own uid (a brand-new network)
+    //   • Accepting invite   → networkId == inviter's networkId
+    // ══════════════════════════════════════════════════════
+
     // ── Helper Functions ──────────────────────────────────
     function isSignedIn() {
       return request.auth != null;
@@ -17,6 +26,25 @@ service cloud.firestore {
 
     function getUserDept() {
       return getUserData().department;
+    }
+
+    function myNetwork() {
+      return getUserData().networkId;
+    }
+
+    // Existing doc belongs to my network
+    function inMyNetwork() {
+      return isSignedIn() && resource.data.networkId == myNetwork();
+    }
+
+    // Doc being written is tagged with my network
+    function writesToMyNetwork() {
+      return isSignedIn() && request.resource.data.networkId == myNetwork();
+    }
+
+    // An update must never move a doc to another network
+    function keepsNetwork() {
+      return request.resource.data.networkId == resource.data.networkId;
     }
 
     function isPrincipal() {
@@ -39,83 +67,205 @@ service cloud.firestore {
       return isHOD() || isPrincipal();
     }
 
+    // "Add Members" hierarchy – keep in sync with INVITABLE_ROLES (client)
+    function canInvite(inviterRole, inviteeRole) {
+      return (inviterRole == 'principal' && inviteeRole in ['hod', 'faculty', 'student'])
+        || (inviterRole == 'hod' && inviteeRole in ['faculty', 'student'])
+        || (inviterRole == 'faculty' && inviteeRole == 'student');
+    }
+
+    // The user doc being written joins a network through a valid pending
+    // invite addressed to this user's phone, with exactly the invited role,
+    // department and network.
+    function joinsViaInvite(newData) {
+      let inv = get(/databases/$(database)/documents/invites/$(newData.inviteId)).data;
+      return inv.status == 'pending'
+        && inv.phone == newData.phone
+        && inv.role == newData.role
+        && inv.department == newData.department
+        && inv.get('college', '') == newData.get('college', '')
+        && inv.networkId == newData.networkId
+        && inv.invitedBy == newData.invitedBy;
+    }
+
+    // ── Phone registry (one account per phone number) ─────
+    match /phones/{phone} {
+      allow get: if isSignedIn();
+      // Claim an unclaimed number for yourself. Existing docs can never be
+      // overwritten (that would be an 'update', which is denied).
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // ── Users Collection ──────────────────────────────────
     match /users/{userId} {
-      allow read: if isSignedIn();
-      // On signup, role MUST be student
-      allow create: if isSignedIn() 
+      // You can see yourself and members of your own network – nobody else
+      allow read: if isSignedIn() && (request.auth.uid == userId || inMyNetwork());
+
+      // Create your own profile, with a phone number you claimed in the
+      // same transaction, either starting your own network or joining one
+      // through an invitation.
+      allow create: if isSignedIn()
         && request.auth.uid == userId
-        && request.resource.data.role == 'student';
-      // Only Principal can change user roles; user can update their own non-role fields
-      allow update: if isPrincipal()
-        || (request.auth.uid == userId && request.resource.data.role == resource.data.role);
-      allow delete: if isPrincipal();
+        && request.resource.data.role in ['student', 'faculty', 'hod', 'principal']
+        && getAfter(/databases/$(database)/documents/phones/$(request.resource.data.phone)).data.uid == userId
+        && (
+          (request.resource.data.networkId == userId
+            && !('inviteId' in request.resource.data))
+          || joinsViaInvite(request.resource.data)
+        );
+
+      allow update: if isSignedIn() && (
+        // 1. Edit your own ordinary fields (not role / network / phone)
+        (request.auth.uid == userId
+          && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['role', 'networkId', 'phone', 'inviteId', 'invitedBy', 'joinedAt']))
+
+        // 2. Accept an invitation: switch network + role exactly as invited
+        || (request.auth.uid == userId
+          && request.resource.data.phone == resource.data.phone
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['role', 'department', 'college', 'networkId', 'inviteId', 'invitedBy', 'joinedAt'])
+          && joinsViaInvite(request.resource.data))
+
+        // 3. Legacy accounts (created before networks) claim their own network once
+        || (request.auth.uid == userId
+          && !('networkId' in resource.data)
+          && request.resource.data.networkId == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['networkId']))
+
+        // 4. A principal changes roles of members of their own network
+        //    (never to principal, never their own)
+        || (isPrincipal()
+          && request.auth.uid != userId
+          && inMyNetwork()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && request.resource.data.role in ['student', 'faculty', 'hod'])
+      );
+      allow delete: if false;
+    }
+
+    // ── Invitations ("Add Members") ───────────────────────
+    match /invites/{inviteId} {
+      // The invite ID is a random token sent by SMS: whoever holds the link
+      // may read it (needed to show the join page before signing in).
+      allow get: if true;
+
+      // Inviters list what they sent; invitees list what was sent to their phone
+      allow list: if isSignedIn() && (
+        resource.data.invitedBy == request.auth.uid
+        || resource.data.phone == getUserData().phone
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.invitedBy == request.auth.uid
+        && request.resource.data.networkId == myNetwork()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.inviterRole == getUserRole()
+        && request.resource.data.inviterName == getUserData().name
+        && request.resource.data.get('college', '') == getUserData().get('college', '')
+        && canInvite(getUserRole(), request.resource.data.role)
+        && (getUserRole() == 'principal' || request.resource.data.department == getUserDept());
+
+      allow update: if isSignedIn() && resource.data.status == 'pending' && (
+        // Inviter edits role/department/name of a pending invite, or cancels it
+        (resource.data.invitedBy == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'department', 'name', 'status'])
+          && request.resource.data.status in ['pending', 'cancelled']
+          && canInvite(getUserRole(), request.resource.data.role)
+          && (getUserRole() == 'principal' || request.resource.data.department == getUserDept()))
+
+        // Invitee accepts (in the same transaction that writes their profile)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt'])
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.acceptedBy == request.auth.uid
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.phone == resource.data.phone
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.networkId == resource.data.networkId)
+
+        // Invitee declines
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status == 'declined'
+          && getUserData().phone == resource.data.phone)
+      );
+      allow delete: if false;
     }
 
     // ── Announcements ─────────────────────────────────────
     match /announcements/{annId} {
-      allow read: if isSignedIn();
+      allow read: if inMyNetwork();
       // Students CANNOT post announcements
-      allow create: if isStaff()
+      allow create: if isStaff() && writesToMyNetwork()
         && (
           (isPrincipal()) ||
           (request.resource.data.target == getUserDept())
         );
-      allow update, delete: if isStaff() && (
+      allow update: if isStaff() && inMyNetwork() && keepsNetwork() && (
+        request.auth.uid == resource.data.postedBy || isLeadership()
+      );
+      allow delete: if isStaff() && inMyNetwork() && (
         request.auth.uid == resource.data.postedBy || isLeadership()
       );
     }
 
     // ── Events ───────────────────────────────────────────
     match /events/{eventId} {
-      allow read: if isSignedIn();
-      allow create: if isStaff();
-      // Faculty can edit event details; only HOD & Principal can alter event status (start/stop)
-      allow update: if isStaff() && (
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-          ? isLeadership()
-          : true
+      allow read: if inMyNetwork();
+      allow create: if isStaff() && writesToMyNetwork();
+      // Faculty can edit event details; only HOD & Principal can alter event status (start/stop).
+      // Any member may bump ticketsSold when booking (transaction in EventDetailPage).
+      allow update: if inMyNetwork() && keepsNetwork() && (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ticketsSold', 'updatedAt'])
+        || (isStaff() && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            ? isLeadership()
+            : true
+        ))
       );
-      allow delete: if isLeadership();
+      allow delete: if isLeadership() && inMyNetwork();
     }
 
     // ── Tickets ───────────────────────────────────────────
     match /tickets/{ticketId} {
-      // Students read own tickets; staff can read for gate scanning
+      // Students read own tickets; staff of the same network can read for gate scanning
       allow read: if isSignedIn() && (
-        request.auth.uid == resource.data.userId || isStaff()
+        request.auth.uid == resource.data.userId || (isStaff() && inMyNetwork())
       );
-      allow create: if isSignedIn();
+      allow create: if writesToMyNetwork() && request.resource.data.userId == request.auth.uid;
       // Staff can update ticket status to 'used' during gate check-in
-      allow update: if isStaff()
+      allow update: if isStaff() && inMyNetwork() && keepsNetwork()
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'checkedInAt', 'checkedInBy', 'checkedInByName']);
-      allow delete: if isLeadership();
+      allow delete: if isLeadership() && inMyNetwork();
     }
 
     // ── Payments ──────────────────────────────────────────
     match /payments/{paymentId} {
       allow read: if isSignedIn() && (
-        request.auth.uid == resource.data.userId || isLeadership()
+        request.auth.uid == resource.data.userId || (isLeadership() && inMyNetwork())
       );
-      allow create: if isSignedIn();
-      allow update, delete: if isLeadership();
+      allow create: if writesToMyNetwork() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isLeadership() && inMyNetwork() && keepsNetwork();
     }
 
     // ── Discussion Threads & Subcollection Replies ─────────
     match /threads/{threadId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      // Users can delete own posts; staff can moderate and delete any post
-      allow update: if isSignedIn();
-      allow delete: if isSignedIn() && (
+      function threadInMyNetwork() {
+        return isSignedIn()
+          && get(/databases/$(database)/documents/threads/$(threadId)).data.networkId == myNetwork();
+      }
+
+      allow read: if inMyNetwork();
+      allow create: if writesToMyNetwork() && request.resource.data.authorId == request.auth.uid;
+      // Members update reply counters; staff can moderate
+      allow update: if inMyNetwork() && keepsNetwork();
+      allow delete: if inMyNetwork() && (
         request.auth.uid == resource.data.authorId || isStaff()
       );
 
       match /replies/{replyId} {
-        allow read: if isSignedIn();
-        allow create: if isSignedIn();
-        allow update: if isSignedIn() && request.auth.uid == resource.data.authorId;
-        allow delete: if isSignedIn() && (
+        allow read: if threadInMyNetwork();
+        allow create: if threadInMyNetwork() && request.resource.data.authorId == request.auth.uid;
+        allow update: if threadInMyNetwork() && request.auth.uid == resource.data.authorId;
+        allow delete: if threadInMyNetwork() && (
           request.auth.uid == resource.data.authorId || isStaff()
         );
       }
@@ -123,32 +273,34 @@ service cloud.firestore {
 
     // ── Moderation Reports ─────────────────────────────────
     match /reports/{reportId} {
-      // Any authenticated user can submit a report
-      allow create: if isSignedIn();
-      // Only staff can view and dismiss reports
-      allow read, update, delete: if isStaff();
+      // Any member can submit a report within their network
+      allow create: if writesToMyNetwork();
+      // Only staff of that network can view and dismiss reports
+      allow read, update, delete: if isStaff() && inMyNetwork();
     }
 
     // ── Placement & Training Hub ───────────────────────────
     match /placementPosts/{postId} {
-      allow read: if isSignedIn();
+      allow read: if inMyNetwork();
       // Students CANNOT post placement updates; only staff can post
-      allow create: if isStaff();
+      allow create: if isStaff() && writesToMyNetwork();
       // Students can update the interestedUsers array and interestedCount
-      allow update: if isStaff()
-        || (isSignedIn() && request.resource.data.diff(resource.data).affectedKeys().hasAny(['interestedUsers', 'interestedCount']));
-      allow delete: if isStaff() && (
+      allow update: if inMyNetwork() && keepsNetwork() && (
+        isStaff()
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['interestedUsers', 'interestedCount'])
+      );
+      allow delete: if isStaff() && inMyNetwork() && (
         request.auth.uid == resource.data.postedBy || isLeadership()
       );
     }
 
     // ── Notifications ──────────────────────────────────────
     match /notifications/{notifId} {
-      allow read: if isSignedIn();
-      allow create: if isStaff();
-      allow update: if isSignedIn();
-      allow delete: if isLeadership();
+      allow read: if isSignedIn() && request.auth.uid in resource.data.targetUsers;
+      allow create: if isStaff() && writesToMyNetwork();
+      allow update: if isSignedIn() && request.auth.uid in resource.data.targetUsers
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isLeadership() && inMyNetwork();
     }
   }
 }
-

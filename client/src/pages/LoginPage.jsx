@@ -1,10 +1,11 @@
 // ─────────────────────────────────────────────────────────
 // Login Page
-// Email/password login form with 1-click Quick Demo Persona Logins
+// One login page for everyone (all roles). New users create an account;
+// invited users open their SMS link. Demo personas appear in demo mode only.
 // ─────────────────────────────────────────────────────────
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { GraduationCap, Eye, EyeOff, LogIn, Sparkles, Shield, User, Award, BookOpen } from 'lucide-react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { GraduationCap, Eye, EyeOff, LogIn, Sparkles, Shield, User, Award, BookOpen, UserPlus, MessageSquare } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import toast from 'react-hot-toast';
 
@@ -61,8 +62,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, isMockMode } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Return to where the user was headed (e.g. an invitation link)
+  const redirectTo = location.state?.from?.pathname || '/';
 
   async function handleSubmit(e) {
     if (e) e.preventDefault();
@@ -76,7 +80,7 @@ export default function LoginPage() {
     try {
       await login(email.trim(), password);
       toast.success('Welcome back to Campus Connect!');
-      navigate('/');
+      navigate(redirectTo, { replace: true });
     } catch (error) {
       console.error('Login error:', error);
       if (
@@ -103,7 +107,7 @@ export default function LoginPage() {
     try {
       await login(persona.email, persona.password);
       toast.success(`Logged in as ${persona.name} (${persona.role.toUpperCase()})`);
-      navigate('/');
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       console.error('Quick login error:', err);
       toast.error('Could not log in as ' + persona.name);
@@ -124,41 +128,10 @@ export default function LoginPage() {
           <p className="text-xs text-slate-500 mt-1">Official Central College Web Portal</p>
         </div>
 
-        {/* ── 1-Click Demo Login Grid ────────────────────────── */}
-        <div className="card p-4 border-indigo-200 bg-white/90 shadow-sm space-y-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
-            <Sparkles size={16} className="text-indigo-600" />
-            <span>1-Click Test Personas (Instant Access)</span>
-          </div>
-          <p className="text-[11px] text-slate-500 leading-tight">
-            Click any account below to instantly explore that role's exact dashboard and permissions:
-          </p>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-            {QUICK_DEMO_USERS.map((user) => {
-              const Icon = user.icon;
-              return (
-                <button
-                  key={user.email}
-                  type="button"
-                  onClick={() => quickLogin(user)}
-                  disabled={loading}
-                  className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2 ${user.color}`}
-                >
-                  <Icon size={16} className="flex-shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate leading-tight">{user.name}</p>
-                    <p className="text-[10px] opacity-80 uppercase tracking-wider font-semibold">{user.role}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
         {/* ── Standard Login Form ────────────────────────────── */}
         <div className="card p-6 border-slate-200 space-y-4">
-          <h2 className="text-sm font-bold text-slate-800">Or sign in with email</h2>
+          <h2 className="text-sm font-bold text-slate-800">Sign in to your account</h2>
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
@@ -214,13 +187,63 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="text-center text-xs text-slate-500 pt-2 border-t border-slate-100">
-            Need a new account?{' '}
-            <Link to="/signup" className="text-indigo-600 font-bold hover:underline">
-              Create Student Account
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <p className="text-center text-xs text-slate-500">New to Campus Connect?</p>
+            <Link
+              to="/signup"
+              className="btn-secondary w-full py-2.5 text-xs font-semibold flex items-center justify-center gap-2"
+            >
+              <UserPlus size={16} />
+              Create a new account
             </Link>
+            <p className="text-center text-[11px] text-slate-400 leading-snug">
+              Principal, HOD, Faculty / Staff or Student: choose your role, department and college.
+            </p>
+          </div>
+        </div>
+
+        {/* ── Invitation hint ──────────────────────────────── */}
+        <div className="flex items-start gap-2 text-[11px] text-slate-600 bg-white/80 border border-slate-200 rounded-xl p-3">
+          <MessageSquare size={16} className="text-indigo-500 flex-shrink-0" />
+          <p>
+            <strong>Got an invitation?</strong> Open the link from your SMS to join that person's
+            network directly. Your role is already set by them.
           </p>
         </div>
+
+        {/* ── 1-Click Demo Login Grid (demo mode only) ─────────── */}
+        {isMockMode && (
+        <div className="card p-4 border-indigo-200 bg-white/90 shadow-sm space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+            <Sparkles size={16} className="text-indigo-600" />
+            <span>Demo mode: 1-Click Test Personas</span>
+          </div>
+          <p className="text-[11px] text-slate-500 leading-tight">
+            Click any account below to instantly explore that role's exact dashboard and permissions:
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            {QUICK_DEMO_USERS.map((user) => {
+              const Icon = user.icon;
+              return (
+                <button
+                  key={user.email}
+                  type="button"
+                  onClick={() => quickLogin(user)}
+                  disabled={loading}
+                  className={`p-2.5 rounded-xl border text-left transition flex items-center gap-2 ${user.color}`}
+                >
+                  <Icon size={16} className="flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold truncate leading-tight">{user.name}</p>
+                    <p className="text-[10px] opacity-80 uppercase tracking-wider font-semibold">{user.role}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        )}
       </div>
     </div>
   );

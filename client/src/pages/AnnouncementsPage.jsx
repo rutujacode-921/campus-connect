@@ -53,10 +53,11 @@ export default function AnnouncementsPage() {
     let q;
     if (filter === 'all') {
       // Show All Departments + user's own department
-      q = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'));
+      q = query(collection(db, 'announcements'), where('networkId', '==', userData.networkId), orderBy('createdAt', 'desc'));
     } else {
       q = query(
         collection(db, 'announcements'),
+        where('networkId', '==', userData.networkId),
         where('target', '==', filter),
         orderBy('createdAt', 'desc')
       );
@@ -107,16 +108,17 @@ export default function AnnouncementsPage() {
         postedByName: userData.name,
         postedByRole: userData.role,
         department: userData.department,
+        networkId: userData.networkId,
         createdAt: serverTimestamp(),
       });
 
-      // Create notification for targeted users
+      // Create notification for targeted users (members of this network only)
       let targetUsers = [];
       if (target === ALL_DEPARTMENTS) {
-        const usersSnap = await getDocs(collection(db, 'users'));
+        const usersSnap = await getDocs(query(collection(db, 'users'), where('networkId', '==', userData.networkId)));
         targetUsers = usersSnap.docs.map((d) => d.id);
       } else {
-        const q = query(collection(db, 'users'), where('department', '==', target));
+        const q = query(collection(db, 'users'), where('networkId', '==', userData.networkId), where('department', '==', target));
         const usersSnap = await getDocs(q);
         targetUsers = usersSnap.docs.map((d) => d.id);
       }
@@ -127,6 +129,7 @@ export default function AnnouncementsPage() {
           message: message.trim().substring(0, 100),
           type: 'announcement',
           targetUsers,
+          networkId: userData.networkId,
           read: false,
           createdAt: serverTimestamp(),
         });

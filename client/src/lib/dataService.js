@@ -19,8 +19,19 @@ if (isMockMode) {
 // ─────────────────────────────────────────────────────────
 // MOCK REACTIVE STORE (LocalStorage backed)
 // ─────────────────────────────────────────────────────────
-const STORAGE_KEY = 'campus_connect_mock_db_v1';
-const AUTH_KEY = 'campus_connect_mock_auth_v1';
+// v2: records carry a networkId (private networks / "Add Members" feature)
+const STORAGE_KEY = 'campus_connect_mock_db_v2';
+const AUTH_KEY = 'campus_connect_mock_auth_v2';
+
+// All built-in demo accounts and content belong to the demo principal's network
+export const DEMO_NETWORK_ID = 'demo_principal_01';
+const DEMO_PHONES = {
+  demo_principal_01: '+919000000001',
+  demo_hod_01: '+919000000002',
+  demo_faculty_01: '+919000000003',
+  demo_student_01: '+919000000004',
+  demo_student_02: '+919000000005',
+};
 const LISTENERS = new Set();
 
 function loadStorage() {
@@ -332,7 +343,18 @@ function initDefaultStorage() {
     },
     payments: {},
     reports: {},
+    invites: {},
+    phones: {},
   };
+
+  // Put every demo record inside the demo network
+  for (const col of ['users', 'announcements', 'events', 'tickets', 'threads', 'placementPosts', 'notifications']) {
+    for (const rec of Object.values(initial[col])) rec.networkId = DEMO_NETWORK_ID;
+  }
+  for (const [uid, phone] of Object.entries(DEMO_PHONES)) {
+    initial.users[uid].phone = phone;
+    initial.phones[phone] = { uid };
+  }
 
   saveStorage(initial);
   return initial;
@@ -389,7 +411,6 @@ export async function appSignup(email, password, name, department) {
     name,
     email: normalizedEmail,
     password,
-    role: 'student',
     department,
     createdAt: new Date().toISOString(),
   };
@@ -400,6 +421,22 @@ export async function appSignup(email, password, name, department) {
   localStorage.setItem(AUTH_KEY, JSON.stringify(newUser));
   notifyListeners();
   return { user: { uid: newId, email: normalizedEmail, displayName: name } };
+}
+
+// Removes the account that is currently signed in. Used to roll back a
+// signup whose profile could not be written (e.g. phone number already taken).
+export async function appDeleteCurrentUser() {
+  if (!isMockMode) {
+    if (fbAuth.currentUser) await realAuth.deleteUser(fbAuth.currentUser);
+    return;
+  }
+  const raw = localStorage.getItem(AUTH_KEY);
+  if (!raw) return;
+  const { id } = JSON.parse(raw);
+  const db = loadStorage();
+  delete db.users[id];
+  localStorage.removeItem(AUTH_KEY);
+  saveStorage(db);
 }
 
 export async function appLogout() {
@@ -685,7 +722,7 @@ export async function appRunTransaction(fbDb, updateFunction) {
   // Atomic execution against mock storage
   const transaction = {
     get: async (docRef) => appGetDoc(docRef),
-    set: (docRef, data) => appSetDoc(docRef, data),
+    set: (docRef, data, options) => appSetDoc(docRef, data, options),
     update: (docRef, data) => appUpdateDoc(docRef, data),
     delete: (docRef) => appDeleteDoc(docRef),
   };

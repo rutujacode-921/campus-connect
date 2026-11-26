@@ -2,7 +2,25 @@
 // Permission helpers
 // Check what each role can do
 // ─────────────────────────────────────────────────────────
-import { ROLES, ALL_DEPARTMENTS } from './constants';
+import { ROLES, ALL_DEPARTMENTS, INVITABLE_ROLES } from './constants';
+
+/**
+ * Roles this user may invite through "Add Members"
+ * - Principal: HOD, Faculty/Staff, Student
+ * - HOD: Faculty/Staff, Student
+ * - Faculty: Student
+ * - Student: nobody
+ */
+export function getInvitableRoles(role) {
+  return INVITABLE_ROLES[role] || [];
+}
+
+/**
+ * Check if user can add members to their network
+ */
+export function canAddMembers(role) {
+  return getInvitableRoles(role).length > 0;
+}
 
 /**
  * Check if user can post announcements

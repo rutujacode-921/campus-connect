@@ -34,20 +34,21 @@ export default function AdminSalesDashboardPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
+    if (!userData?.networkId) return;
     async function fetchDashboardData() {
       try {
         // Fetch all events
-        const eventsSnap = await getDocs(query(collection(db, 'events'), orderBy('date', 'desc')));
+        const eventsSnap = await getDocs(query(collection(db, 'events'), where('networkId', '==', userData.networkId), orderBy('date', 'desc')));
         const eventsList = eventsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         setEvents(eventsList);
 
         // Fetch all tickets
-        const ticketsSnap = await getDocs(query(collection(db, 'tickets'), orderBy('createdAt', 'desc')));
+        const ticketsSnap = await getDocs(query(collection(db, 'tickets'), where('networkId', '==', userData.networkId), orderBy('createdAt', 'desc')));
         const ticketsList = ticketsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         setTickets(ticketsList);
 
         // Fetch payments
-        const paySnap = await getDocs(collection(db, 'payments'));
+        const paySnap = await getDocs(query(collection(db, 'payments'), where('networkId', '==', userData.networkId)));
         const paymentsList = paySnap.docs.map(d => ({ id: d.id, ...d.data() }));
         setPayments(paymentsList);
       } catch (err) {
@@ -59,7 +60,7 @@ export default function AdminSalesDashboardPage() {
     }
 
     fetchDashboardData();
-  }, []);
+  }, [userData?.networkId]);
 
   // Compute metrics
   const filteredTickets = tickets.filter(t => {

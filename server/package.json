@@ -1,7 +1,7 @@
 {
   "name": "campus-connect-server",
   "version": "1.0.0",
-  "description": "Backend server for Campus Connect - handles Razorpay payments",
+  "description": "Backend server for Campus Connect - handles Razorpay payments and invitation SMS",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

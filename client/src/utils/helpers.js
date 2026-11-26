@@ -2,6 +2,7 @@
 // Utility helper functions
 // ─────────────────────────────────────────────────────────
 import { format, formatDistanceToNow, isAfter, isBefore } from 'date-fns';
+import { DEFAULT_COUNTRY_CODE } from './constants';
 
 /**
  * Format a Firestore timestamp to a readable string
@@ -75,6 +76,51 @@ export function getInitials(name) {
  */
 export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+/**
+ * Normalise a phone number to E.164-ish form ("+919876543210") so the same
+ * number always matches, however it was typed. A bare 10-digit number gets
+ * the default country code. Returns '' when the input is not a usable number.
+ */
+export function normalizePhone(raw) {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  const hasPlus = trimmed.startsWith('+');
+  let digits = trimmed.replace(/\D/g, '');
+  if (!hasPlus) {
+    if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+    if (digits.length === 10) return DEFAULT_COUNTRY_CODE + digits;
+  }
+  if (digits.length < 8 || digits.length > 15) return '';
+  return '+' + digits;
+}
+
+/**
+ * Check whether a phone number can be normalised
+ */
+export function isValidPhone(raw) {
+  return normalizePhone(raw) !== '';
+}
+
+/**
+ * Mask a phone number for display: +91••••••3210
+ */
+export function maskPhone(phone) {
+  if (!phone) return '';
+  const tail = phone.slice(-4);
+  const head = phone.startsWith('+') ? phone.slice(0, 3) : '';
+  return head + '••••••' + tail;
+}
+
+/**
+ * Cryptographically random token, used as an invitation ID so invite
+ * links cannot be guessed.
+ */
+export function generateSecureToken(bytes = 18) {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
