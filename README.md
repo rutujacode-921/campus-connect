@@ -136,6 +136,46 @@ npm run dev
 
 ---
 
+## 🌐 Deployment
+
+Recommended setup: **Firebase Hosting** for the React client (already configured in `firebase.json`) and **Render** for the Express server.
+
+### 1. Deploy the backend (Render)
+1. Push the repo to GitHub, then on [render.com](https://render.com) choose **New → Web Service** and connect it.
+2. Settings: **Root Directory** `server`, **Build Command** `npm install`, **Start Command** `npm start`.
+3. Add environment variables from `server/.env.example` (`RAZORPAY_*`, `FIREBASE_PROJECT_ID`, `TWILIO_*`). Do **not** set `PORT` — Render provides it.
+4. Verify: `https://<your-service>.onrender.com/api/health` should return `{"status":"ok"}`.
+
+> The free tier sleeps when idle, so the first request after a while can take ~30s.
+
+### 2. Configure the client for production
+Create `client/.env.production` with the same keys as `client/.env.example`, pointing the server URL at Render:
+```env
+VITE_SERVER_URL=https://<your-service>.onrender.com
+```
+
+### 3. Deploy the frontend + Firestore rules (Firebase)
+```bash
+npm install -g firebase-tools
+firebase login
+firebase use <your-firebase-project-id>
+
+npm run build                              # builds client/dist
+firebase deploy --only hosting,firestore   # site + rules + indexes
+```
+The app goes live at `https://<project-id>.web.app`. The SPA rewrite in `firebase.json` makes deep links such as `/join/<token>` and page refreshes work.
+
+### 4. Connect the pieces
+- **Render:** set `CLIENT_URL=https://<project-id>.web.app` (CORS) and redeploy.
+- **Firebase Console → Authentication → Settings → Authorized domains:** add your `.web.app` domain (and any custom domain), or sign-in will fail.
+
+### 5. Smoke test
+Sign up / log in, refresh on an inner page, buy a ticket and download the pass, scan it on Gate Check-In (camera requires HTTPS), send an invite and open the link, and install the PWA from a phone.
+
+**Redeploying:** `npm run build && firebase deploy --only hosting` for the client; pushing to `main` auto-redeploys the server on Render.
+
+---
+
 ## 👥 Demo Login Accounts
 
 All test accounts use the password: `password123`
@@ -199,4 +239,3 @@ A complete, 25-question viva and technical interview preparation guide is includ
 👉 [`CAMPUS_CONNECT_INTERVIEW_GUIDE.md`](./CAMPUS_CONNECT_INTERVIEW_GUIDE.md)
 
 Covers system design, ACID transactions, optimistic locking, security rules, and architectural trade-offs.
-

@@ -1,0 +1,77 @@
+# Render Blueprint – deploys the Express API and the React PWA together.
+# Render dashboard → New → Blueprint → select this repo.
+# Values marked `sync: false` are asked for in the dashboard (never commit secrets).
+
+services:
+  # ── Backend: Express (Razorpay + invite SMS) ───────────
+  - type: web
+    name: campus-connect-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Frontend URL for CORS, e.g. https://campus-connect.onrender.com
+      - key: CLIENT_URL
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+
+  # ── Frontend: React + Vite PWA (static) ─────────────────
+  - type: web
+    name: campus-connect
+    runtime: static
+    rootDir: client
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      # SPA fallback so /join/<token>, /events etc. work on refresh
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /firebase-messaging-sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+    envVars:
+      # Backend URL, e.g. https://campus-connect-api.onrender.com
+      - key: VITE_SERVER_URL
+        sync: false
+      # Demo placeholders → app runs in mock mode (data in each browser's localStorage).
+      # Replace with your real Firebase web-app config to use Firestore + Auth.
+      - key: VITE_FIREBASE_API_KEY
+        value: demo-key
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        value: demo.firebaseapp.com
+      - key: VITE_FIREBASE_PROJECT_ID
+        value: demo-campus-connect
+      - key: VITE_FIREBASE_STORAGE_BUCKET
+        value: demo-campus-connect.appspot.com
+      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
+        value: "000000000000"
+      - key: VITE_FIREBASE_APP_ID
+        value: "1:000000000000:web:demo"
+      - key: VITE_RAZORPAY_KEY_ID
+        sync: false
+      - key: VITE_FIREBASE_VAPID_KEY
+        sync: false
